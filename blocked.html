@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Site locked · Lockdown</title>
+    <link rel="stylesheet" href="blocked.css" />
+  </head>
+  <body class="is-strict">
+    <div class="glow" aria-hidden="true"></div>
+
+    <main class="card" id="card">
+      <div class="badge" id="badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="10.5" width="16" height="10.5" rx="2.6" />
+          <path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9" />
+          <circle cx="12" cy="15.8" r="1.15" fill="currentColor" stroke="none" />
+        </svg>
+      </div>
+
+      <p class="brand">LOCKDOWN</p>
+      <h1 id="title">Site locked</h1>
+      <p class="site" id="site"></p>
+      <p class="desc" id="desc">This site is blocked.</p>
+
+      <div class="timer" id="timer" hidden>
+        <span class="timer-label">Unlocks in</span>
+        <span class="timer-value" id="timerValue">--:--:--</span>
+      </div>
+
+      <div class="actions">
+        <button class="ghost" id="back" type="button">Go back</button>
+        <button class="primary" id="continue" type="button" hidden>
+          Continue to site
+        </button>
+      </div>
+
+      <p class="foot">Managed by Lockdown · strict website blocker</p>
+    </main>
+
+    <script src="blocked.js"></script>
+  </body>
+</html>

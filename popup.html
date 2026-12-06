@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lockdown</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="head">
+      <div class="brand">
+        <div class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="10.5" width="16" height="10.5" rx="2.6" />
+            <path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9" />
+            <circle cx="12" cy="15.8" r="1.15" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Lockdown</h1>
+          <p>Strict website blocker</p>
+        </div>
+      </div>
+      <span class="count" id="count">0 locked</span>
+    </header>
+
+    <main>
+      <form class="composer" id="form" novalidate>
+        <label class="field">
+          <span class="field-label">Website</span>
+          <input
+            id="site"
+            type="text"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="youtube.com"
+          />
+        </label>
+
+        <div class="mode-switch" id="modeSwitch" role="radiogroup" aria-label="Lock type">
+          <button type="button" class="mode-btn is-active" data-mode="strict" role="radio" aria-checked="true">
+            <span class="mode-name">Strict</span>
+            <span class="mode-sub">Never unlocks</span>
+          </button>
+          <button type="button" class="mode-btn" data-mode="soft" role="radio" aria-checked="false">
+            <span class="mode-name">Soft</span>
+            <span class="mode-sub">Unlocks after a timer</span>
+          </button>
+        </div>
+
+        <div class="duration" id="duration" hidden>
+          <div class="presets" id="presets">
+            <button type="button" data-hours="1">1h</button>
+            <button type="button" data-hours="4">4h</button>
+            <button type="button" data-hours="8" class="is-active">8h</button>
+            <button type="button" data-hours="24">24h</button>
+          </div>
+          <label class="hours-row">
+            <input id="hours" type="number" min="0.25" max="8760" step="0.25" value="8" />
+            <span>hours</span>
+          </label>
+        </div>
+
+        <button class="submit" id="submit" type="submit">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="10.5" width="16" height="10.5" rx="2.6" />
+            <path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9" />
+          </svg>
+          Lock it down
+        </button>
+
+        <p class="hint" id="hint">Strict sites can never be removed from Lockdown.</p>
+      </form>
+
+      <div class="list-head">
+        <span>Locked sites</span>
+        <span class="list-sub" id="listSub"></span>
+      </div>
+
+      <section class="list" id="list" aria-live="polite"></section>
+    </main>
+
+    <div class="toast" id="toast" role="status"></div>
+
+    <div class="modal" id="modal" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3.5 2.9 20.5h18.2L12 3.5Z" />
+            <path d="M12 9.8v4.4" />
+            <circle cx="12" cy="17.3" r=".9" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
+        <h2 id="modalTitle">Lock <span id="modalHost"></span> forever?</h2>
+        <p>
+          Strict locks are <b>permanent</b>. Once confirmed there is no unlock
+          button, no timer, and no way to open this site from Lockdown.
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="ghost" id="modalCancel">Cancel</button>
+          <button type="button" class="danger" id="modalConfirm">Lock forever</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
