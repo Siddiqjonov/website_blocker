@@ -39,6 +39,10 @@ const els = {
   modalHost: $("#modalHost"),
   modalCancel: $("#modalCancel"),
   modalConfirm: $("#modalConfirm"),
+  resetAll: $("#resetAll"),
+  resetModal: $("#resetModal"),
+  resetCancel: $("#resetCancel"),
+  resetConfirm: $("#resetConfirm"),
   modeSwitch: $("#modeSwitch"),
 };
 
@@ -99,7 +103,7 @@ async function send(message) {
 }
 
 function currentHint() {
-  if (mode === MODE_STRICT) return "Strict sites can never be removed from Lockdown.";
+  if (mode === MODE_STRICT) return "Strict sites have no unlock button or per-site override.";
   if (mode === MODE_SCHEDULE) {
     return "Repeats every day. 21:00 → 08:00 blocks overnight.";
   }
@@ -223,6 +227,7 @@ function render() {
   if (softActive) parts.push(`${softActive} timed`);
   if (scheduledActive) parts.push(`${scheduledActive} scheduled`);
   els.listSub.textContent = parts.join(" · ");
+  els.resetAll.hidden = sorted.length === 0;
 
   if (!sorted.length) {
     els.list.innerHTML = `
@@ -331,6 +336,15 @@ function openStrictModal(host) {
 function closeStrictModal() {
   pendingStrictHost = null;
   els.modal.hidden = true;
+}
+
+function openResetModal() {
+  els.resetModal.hidden = false;
+  els.resetConfirm.focus();
+}
+
+function closeResetModal() {
+  els.resetModal.hidden = true;
 }
 
 /* ------------------------------------------------------------------ */
@@ -449,11 +463,37 @@ els.modalConfirm.addEventListener("click", () => {
   if (host) void addSite(host, MODE_STRICT);
 });
 
+els.resetAll.addEventListener("click", openResetModal);
+els.resetCancel.addEventListener("click", closeResetModal);
+
+els.resetModal.addEventListener("click", (event) => {
+  if (event.target === els.resetModal) closeResetModal();
+});
+
+els.resetConfirm.addEventListener("click", async () => {
+  closeResetModal();
+  const response = await send({ type: "resetAll" });
+  if (!response.ok) {
+    toast(response.error || "Could not reset the locks.", "error");
+    return;
+  }
+  applyState(response);
+  toast("All locks cleared");
+});
+
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !els.modal.hidden) closeStrictModal();
-  if (event.key === "Enter" && !els.modal.hidden) {
-    event.preventDefault();
-    els.modalConfirm.click();
+  if (event.key === "Escape") {
+    if (!els.modal.hidden) closeStrictModal();
+    if (!els.resetModal.hidden) closeResetModal();
+  }
+  if (event.key === "Enter") {
+    if (!els.modal.hidden) {
+      event.preventDefault();
+      els.modalConfirm.click();
+    } else if (!els.resetModal.hidden) {
+      event.preventDefault();
+      els.resetConfirm.click();
+    }
   }
 });
 

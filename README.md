@@ -21,6 +21,9 @@ Three modes:
 
 ## Notes
 
+- **Reset all locks** in the popup wipes every lock (strict included) and all of
+  its backup copies. It is the only way to undo a strict lock, and it cannot be
+  undone.
 - Unpacked extensions do **not** sync between devices. To use it on another
   computer you must copy the folder and load it there, or publish it to the
   Chrome Web Store.

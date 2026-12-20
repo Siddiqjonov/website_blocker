@@ -568,7 +568,7 @@ async function removeEntry({ id }) {
   if (entry.mode === MODE_STRICT) {
     return {
       ok: false,
-      error: "Strict locks are permanent. There is no way to remove them.",
+      error: "Strict locks are permanent. There is no per-site way to remove them.",
     };
   }
 
@@ -585,6 +585,36 @@ async function removeEntry({ id }) {
   loaded.state.entries = loaded.state.entries.filter((item) => item.id !== id);
   await commit(loaded);
   entriesCache = loaded.state.entries;
+
+  return payload(loaded.state);
+}
+
+/**
+ * Deliberate factory reset: wipes the entry list and every strict vault copy
+ * (local state, sync vault, IndexedDB vault) so nothing heals back.
+ */
+async function resetAll() {
+  const loaded = await loadState();
+
+  loaded.state = { version: 1, entries: [], vault: [] };
+  // Force all three copies to be rewritten, even if one already looks empty.
+  loaded.rawJson = "null";
+  loaded.syncVaultJson = "null";
+  loaded.idbVaultJson = "null";
+
+  await commit(loaded);
+  entriesCache = [];
+
+  try {
+    const all = await chrome.storage.session.get(null);
+    const keys = Object.keys(all).filter((key) => key.startsWith(TAB_INFO_PREFIX));
+    if (keys.length) await chrome.storage.session.remove(keys);
+  } catch {
+    /* session storage unavailable */
+  }
+
+  await scheduleNextChange([]);
+  kickedSchedules.clear();
 
   return payload(loaded.state);
 }
@@ -693,6 +723,9 @@ async function handleMessage(message, sender) {
 
     case "removeEntry":
       return enqueue(() => removeEntry(message));
+
+    case "resetAll":
+      return enqueue(() => resetAll());
 
     case "getBlockInfo":
       return getBlockInfo(sender);
