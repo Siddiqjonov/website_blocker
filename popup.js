@@ -1,10 +1,16 @@
 import {
+  MODE_SCHEDULE,
   MODE_SOFT,
   MODE_STRICT,
   formatCountdown,
   formatHours,
+  formatMinutes,
   isExpired,
+  isLocked,
+  isScheduleActive,
+  nextScheduleChange,
   normalizeHost,
+  windowMinutes,
 } from "./shared.js";
 
 /* ------------------------------------------------------------------ */
@@ -18,6 +24,10 @@ const els = {
   site: $("#site"),
   hours: $("#hours"),
   duration: $("#duration"),
+  schedule: $("#schedule"),
+  startTime: $("#startTime"),
+  endTime: $("#endTime"),
+  scheduleNote: $("#scheduleNote"),
   presets: $("#presets"),
   hint: $("#hint"),
   submit: $("#submit"),
@@ -63,6 +73,16 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+/** "21:30" -> 1290. Returns null for an empty or malformed value. */
+function parseClock(value) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value || "");
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
 async function send(message) {
   try {
     const response = await chrome.runtime.sendMessage(message);
@@ -79,9 +99,11 @@ async function send(message) {
 }
 
 function currentHint() {
-  return mode === MODE_STRICT
-    ? "Strict sites can never be removed from Lockdown."
-    : "The site unlocks on its own when the timer ends.";
+  if (mode === MODE_STRICT) return "Strict sites can never be removed from Lockdown.";
+  if (mode === MODE_SCHEDULE) {
+    return "Repeats every day. 21:00 → 08:00 blocks overnight.";
+  }
+  return "The site unlocks on its own when the timer ends.";
 }
 
 function setHint(text, isError = false) {
@@ -104,7 +126,7 @@ function toast(message, kind = "ok") {
 
 function rank(entry, now) {
   if (entry.mode === MODE_STRICT) return 0;
-  return isExpired(entry, now) ? 2 : 1;
+  return isLocked(entry, now) ? 1 : 2;
 }
 
 function entryHtml(entry, now) {
@@ -119,6 +141,31 @@ function entryHtml(entry, now) {
           <div class="entry-meta">Permanent lock &middot; no override</div>
         </div>
         <span class="pill pill-strict">STRICT</span>
+      </article>`;
+  }
+
+  if (entry.mode === MODE_SCHEDULE) {
+    const active = isScheduleActive(entry, now);
+    const next = nextScheduleChange(entry, now);
+    const range = `${formatMinutes(entry.startMinutes)} → ${formatMinutes(entry.endMinutes)}`;
+
+    return `
+      <article class="entry ${active ? "entry-soft" : "entry-open"}">
+        <span class="entry-icon">${active ? ICONS.clock : ICONS.unlock}</span>
+        <div class="entry-main">
+          <div class="entry-host">${host}</div>
+          <div class="entry-meta">${range} every day</div>
+          <div class="entry-meta">${
+            active
+              ? `Locked &middot; unlocks in <b>${formatCountdown(next - now)}</b>`
+              : `Open &middot; locks in <b>${formatCountdown(next - now)}</b>`
+          }</div>
+        </div>
+        ${
+          active
+            ? `<span class="pill pill-soft">SCHEDULE</span>`
+            : `<button class="remove-btn" type="button" data-remove="${escapeHtml(entry.id)}">Remove</button>`
+        }
       </article>`;
   }
 
@@ -158,9 +205,7 @@ function render() {
     (a, b) => rank(a, now) - rank(b, now) || a.host.localeCompare(b.host)
   );
 
-  const lockedNow = sorted.filter(
-    (entry) => entry.mode === MODE_STRICT || !isExpired(entry, now)
-  ).length;
+  const lockedNow = sorted.filter((entry) => isLocked(entry, now)).length;
 
   els.count.textContent =
     lockedNow === 1 ? "1 locked" : `${lockedNow} locked`;
@@ -169,10 +214,15 @@ function render() {
   const softActive = sorted.filter(
     (e) => e.mode === MODE_SOFT && !isExpired(e, now)
   ).length;
-  els.listSub.textContent =
-    strictCount + softActive === 0
-      ? ""
-      : `${strictCount} strict · ${softActive} timed`;
+  const scheduledActive = sorted.filter(
+    (e) => e.mode === MODE_SCHEDULE && isScheduleActive(e, now)
+  ).length;
+
+  const parts = [];
+  if (strictCount) parts.push(`${strictCount} strict`);
+  if (softActive) parts.push(`${softActive} timed`);
+  if (scheduledActive) parts.push(`${scheduledActive} scheduled`);
+  els.listSub.textContent = parts.join(" · ");
 
   if (!sorted.length) {
     els.list.innerHTML = `
@@ -221,6 +271,23 @@ async function addSite(host, targetMode) {
       return;
     }
     message.hours = hours;
+  } else if (targetMode === MODE_SCHEDULE) {
+    const start = parseClock(els.startTime.value);
+    const end = parseClock(els.endTime.value);
+    if (start === null || end === null) {
+      busy = false;
+      els.submit.disabled = false;
+      setHint("Pick a start and an end time.", true);
+      return;
+    }
+    if (start === end) {
+      busy = false;
+      els.submit.disabled = false;
+      setHint("Start and end must be different times.", true);
+      return;
+    }
+    message.startMinutes = start;
+    message.endMinutes = end;
   }
 
   const response = await send(message);
@@ -239,11 +306,15 @@ async function addSite(host, targetMode) {
   els.site.focus();
   setHint(currentHint());
 
-  toast(
-    targetMode === MODE_STRICT
-      ? `${host} is locked forever`
-      : `${host} is locked for ${formatHours(message.hours)}`
-  );
+  if (targetMode === MODE_STRICT) {
+    toast(`${host} is locked forever`);
+  } else if (targetMode === MODE_SCHEDULE) {
+    toast(
+      `${host} is locked ${formatMinutes(message.startMinutes)} → ${formatMinutes(message.endMinutes)} daily`
+    );
+  } else {
+    toast(`${host} is locked for ${formatHours(message.hours)}`);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -267,10 +338,16 @@ function closeStrictModal() {
 /* ------------------------------------------------------------------ */
 
 function setMode(next) {
-  mode = next === MODE_SOFT ? MODE_SOFT : MODE_STRICT;
+  mode =
+    next === MODE_SOFT
+      ? MODE_SOFT
+      : next === MODE_SCHEDULE
+        ? MODE_SCHEDULE
+        : MODE_STRICT;
 
-  document.body.classList.toggle("is-soft-mode", mode === MODE_SOFT);
+  document.body.classList.toggle("is-soft-mode", mode !== MODE_STRICT);
   els.duration.hidden = mode !== MODE_SOFT;
+  els.schedule.hidden = mode !== MODE_SCHEDULE;
 
   document.querySelectorAll(".mode-btn").forEach((button) => {
     const active = button.dataset.mode === mode;
@@ -279,6 +356,34 @@ function setMode(next) {
   });
 
   setHint(currentHint());
+}
+
+/* ------------------------------------------------------------------ */
+/* Schedule preview                                                    */
+/* ------------------------------------------------------------------ */
+
+function updateScheduleNote() {
+  const start = parseClock(els.startTime.value);
+  const end = parseClock(els.endTime.value);
+
+  if (start === null || end === null) {
+    els.scheduleNote.textContent = "Pick a start and an end time.";
+    return;
+  }
+
+  if (start === end) {
+    els.scheduleNote.textContent = "Start and end must be different times.";
+    return;
+  }
+
+  const total = windowMinutes(start, end);
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  const length = minutes ? `${hours}h ${minutes}m` : `${hours}h`;
+
+  els.scheduleNote.textContent =
+    `Blocked ${length} every day` +
+    (start > end ? " (crosses midnight)." : ".");
 }
 
 /* ------------------------------------------------------------------ */
@@ -308,6 +413,9 @@ els.hours.addEventListener("input", () => {
   });
 });
 
+els.startTime.addEventListener("input", updateScheduleNote);
+els.endTime.addEventListener("input", updateScheduleNote);
+
 els.form.addEventListener("submit", (event) => {
   event.preventDefault();
   if (busy) return;
@@ -326,7 +434,7 @@ els.form.addEventListener("submit", (event) => {
     return;
   }
 
-  void addSite(host, MODE_SOFT);
+  void addSite(host, mode);
 });
 
 els.modalCancel.addEventListener("click", closeStrictModal);
@@ -375,12 +483,13 @@ document.addEventListener("visibilitychange", () => {
 
 window.setInterval(() => {
   const now = Date.now();
-  const softEntries = entries.filter((entry) => entry.mode === MODE_SOFT);
 
-  if (!softEntries.length) return;
-
-  const justExpired = softEntries.find(
-    (entry) => entry.expiresAt <= now && !expiredSeen.has(entry.id)
+  const justExpired = entries.find(
+    (entry) =>
+      entry.mode === MODE_SOFT &&
+      typeof entry.expiresAt === "number" &&
+      entry.expiresAt <= now &&
+      !expiredSeen.has(entry.id)
   );
 
   if (justExpired) {
@@ -391,7 +500,12 @@ window.setInterval(() => {
     return;
   }
 
-  if (softEntries.some((entry) => entry.expiresAt > now)) render();
+  const ticking = entries.some(
+    (entry) =>
+      entry.mode === MODE_SCHEDULE ||
+      (entry.mode === MODE_SOFT && entry.expiresAt > now)
+  );
+  if (ticking) render();
 }, 1000);
 
 window.setInterval(() => {
@@ -403,6 +517,7 @@ window.setInterval(() => {
 /* ------------------------------------------------------------------ */
 
 setMode(MODE_STRICT);
+updateScheduleNote();
 render();
 void refresh();
 els.site.focus();

@@ -156,13 +156,13 @@ input[type="text"]:focus {
 
 .mode-switch {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
   margin-top: 10px;
 }
 
 .mode-btn {
-  padding: 9px 11px;
+  padding: 9px 9px;
   text-align: left;
   font-family: inherit;
   color: var(--text);
@@ -205,6 +205,15 @@ input[type="text"]:focus {
 }
 
 .mode-btn[data-mode="soft"].is-active {
+  border-color: rgba(255, 176, 87, 0.55);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 176, 87, 0.18),
+    rgba(255, 176, 87, 0.05)
+  );
+}
+
+.mode-btn[data-mode="schedule"].is-active {
   border-color: rgba(255, 176, 87, 0.55);
   background: linear-gradient(
     180deg,
@@ -278,6 +287,67 @@ input[type="text"]:focus {
 
 .hours-row input:focus {
   border-color: rgba(255, 176, 87, 0.6);
+}
+
+.schedule {
+  margin-top: 10px;
+  animation: rise 0.18s ease-out;
+}
+
+.schedule[hidden] {
+  display: none;
+}
+
+.time-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.time-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.time-label {
+  display: block;
+  margin: 0 0 5px 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.time-field input {
+  width: 100%;
+  padding: 8px 10px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  background: #0d1016;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  outline: none;
+  color-scheme: dark;
+}
+
+.time-field input:focus {
+  border-color: rgba(255, 176, 87, 0.6);
+  box-shadow: 0 0 0 3px rgba(255, 176, 87, 0.12);
+}
+
+.time-arrow {
+  padding-bottom: 9px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.schedule-note {
+  margin: 8px 2px 0;
+  font-size: 10.5px;
+  color: var(--muted);
 }
 
 .submit {

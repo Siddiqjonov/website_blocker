@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Lockdown — Strict Website Blocker",
   "short_name": "Lockdown",
-  "version": "1.0.0",
-  "description": "Lock websites forever (strict) or for a set number of hours (soft). Strict locks cannot be undone.",
+  "version": "1.1.0",
+  "description": "Lock websites forever (strict), for a set number of hours (soft), or during a daily time window (schedule). Strict locks cannot be undone.",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage",

@@ -4,6 +4,7 @@
 
 export const MODE_STRICT = "strict";
 export const MODE_SOFT = "soft";
+export const MODE_SCHEDULE = "schedule";
 
 /**
  * Turn whatever the user typed into a bare, blockable hostname.
@@ -42,7 +43,7 @@ export function normalizeHost(input) {
   return domain.test(value) ? value : null;
 }
 
-/** True when a soft lock's timer has finished (strict locks never expire). */
+/** True when a soft lock's timer has finished (strict and scheduled locks never expire). */
 export function isExpired(entry, now = Date.now()) {
   return (
     entry?.mode === MODE_SOFT &&
@@ -54,7 +55,70 @@ export function isExpired(entry, now = Date.now()) {
 /** True while the entry is actively blocking. */
 export function isLocked(entry, now = Date.now()) {
   if (!entry) return false;
-  return entry.mode === MODE_STRICT || !isExpired(entry, now);
+  if (entry.mode === MODE_STRICT) return true;
+  if (entry.mode === MODE_SCHEDULE) return isScheduleActive(entry, now);
+  return !isExpired(entry, now);
+}
+
+/* ------------------------------------------------------------------ */
+/* Daily schedules                                                     */
+/* ------------------------------------------------------------------ */
+
+/** Minutes since local midnight, e.g. 21:30 -> 1290. */
+export function minutesOfDay(date = new Date()) {
+  return date.getHours() * 60 + date.getMinutes();
+}
+
+/** True when `value` is a usable minute-of-day (0..1439). */
+export function validMinute(value) {
+  return Number.isInteger(value) && value >= 0 && value < 1440;
+}
+
+/**
+ * True while a daily window covers `now`.
+ * A start later than the end means the window crosses midnight
+ * (21:00 -> 08:00 blocks overnight).
+ */
+export function isScheduleActive(entry, now = Date.now()) {
+  if (entry?.mode !== MODE_SCHEDULE) return false;
+  const start = entry.startMinutes;
+  const end = entry.endMinutes;
+  if (!validMinute(start) || !validMinute(end) || start === end) return false;
+
+  const minute = minutesOfDay(new Date(now));
+  return start < end
+    ? minute >= start && minute < end
+    : minute >= start || minute < end;
+}
+
+/** Timestamp of the next boundary (window opens or closes) for a schedule entry. */
+export function nextScheduleChange(entry, now = Date.now()) {
+  const target = isScheduleActive(entry, now)
+    ? entry.endMinutes
+    : entry.startMinutes;
+  return nextOccurrence(target, now);
+}
+
+/** Next timestamp the local clock reads `minutes` past midnight. */
+export function nextOccurrence(minutes, now = Date.now()) {
+  const date = new Date(now);
+  date.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+  if (date.getTime() <= now) date.setDate(date.getDate() + 1);
+  return date.getTime();
+}
+
+/** "21:05" from 1265. */
+export function formatMinutes(minutes) {
+  const value = ((Math.round(Number(minutes)) % 1440) + 1440) % 1440;
+  const hours = Math.floor(value / 60);
+  const mins = value % 60;
+  return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
+}
+
+/** Length of a blocked window in minutes (handles windows past midnight). */
+export function windowMinutes(start, end) {
+  const diff = end - start;
+  return diff > 0 ? diff : diff + 1440;
 }
 
 /** Human-friendly remaining time, e.g. "2h 14m", "3m 12s", "45s". */

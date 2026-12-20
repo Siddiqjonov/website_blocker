@@ -1,8 +1,12 @@
 import {
+  MODE_SCHEDULE,
   MODE_SOFT,
   MODE_STRICT,
-  isExpired,
+  isLocked,
+  isScheduleActive,
+  nextScheduleChange,
   normalizeHost,
+  validMinute,
 } from "./shared.js";
 
 /* ------------------------------------------------------------------ */
@@ -13,6 +17,7 @@ const STATE_KEY = "lockdown_state";
 const VAULT_SYNC_KEY = "lockdown_vault";
 const REDIRECT_MODE_KEY = "lockdown_redirect_mode";
 const ALARM_NAME = "lockdown-heartbeat";
+const SCHEDULE_ALARM = "lockdown-schedule";
 const TAB_INFO_PREFIX = "lockdown_tab_";
 const RULE_ID_BASE = 1000;
 const REDIRECT_PRIORITY = 10;
@@ -29,6 +34,8 @@ const IDB_KEY = "hosts";
 let redirectMode = "url";
 let queue = Promise.resolve();
 let entriesCache = null;
+/** Schedule entries whose open tabs were already kicked in this window. */
+const kickedSchedules = new Set();
 
 /** Serialise every mutation so two panels can never race each other. */
 function enqueue(task) {
@@ -122,9 +129,14 @@ function sanitizeEntry(raw) {
   if (!host) return null;
 
   // Unknown modes default to strict — fail closed.
-  const mode = raw.mode === MODE_SOFT ? MODE_SOFT : MODE_STRICT;
+  const mode =
+    raw.mode === MODE_SOFT
+      ? MODE_SOFT
+      : raw.mode === MODE_SCHEDULE
+        ? MODE_SCHEDULE
+        : MODE_STRICT;
 
-  return {
+  const entry = {
     id: typeof raw.id === "string" && raw.id ? raw.id : uid(),
     host,
     mode,
@@ -134,6 +146,17 @@ function sanitizeEntry(raw) {
         ? raw.expiresAt
         : null,
   };
+
+  if (mode === MODE_SCHEDULE) {
+    const start = Number(raw.startMinutes);
+    const end = Number(raw.endMinutes);
+    // A schedule without a usable window would silently never block.
+    if (!validMinute(start) || !validMinute(end) || start === end) return null;
+    entry.startMinutes = start;
+    entry.endMinutes = end;
+  }
+
+  return entry;
 }
 
 /**
@@ -262,13 +285,17 @@ function blockedPageUrl(entry) {
   if (entry.mode === MODE_SOFT && entry.expiresAt) {
     params.set("until", String(entry.expiresAt));
   }
+  if (entry.mode === MODE_SCHEDULE) {
+    params.set("start", String(entry.startMinutes));
+    params.set("end", String(entry.endMinutes));
+  }
   return `${chrome.runtime.getURL("blocked.html")}?${params.toString()}`;
 }
 
 function buildRules(entries) {
   const now = Date.now();
   const active = entries
-    .filter((entry) => entry.mode === MODE_STRICT || !isExpired(entry, now))
+    .filter((entry) => isLocked(entry, now))
     .sort((a, b) => a.host.localeCompare(b.host));
 
   const rules = [];
@@ -376,13 +403,62 @@ async function applyRules(entries) {
 /* Sync = load + heal + persist + apply                                */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Wake up exactly when the next scheduled window opens or closes so the
+ * block appears/disappears on the minute instead of the next heartbeat.
+ */
+async function scheduleNextChange(entries) {
+  try {
+    const next = entries
+      .filter((entry) => entry.mode === MODE_SCHEDULE)
+      .map((entry) => nextScheduleChange(entry))
+      .filter((time) => Number.isFinite(time))
+      .sort((a, b) => a - b)[0];
+
+    if (!next) {
+      await chrome.alarms.clear(SCHEDULE_ALARM);
+      return;
+    }
+
+    // Chrome clamps very short alarms, so never ask for "right now".
+    const when = Math.max(next, Date.now() + 30 * 1000);
+    await chrome.alarms.create(SCHEDULE_ALARM, { when });
+  } catch {
+    /* alarms unavailable — the one-minute heartbeat still catches up */
+  }
+}
+
 function sync() {
   return enqueue(async () => {
     entriesCache = null;
     const loaded = await loadState();
     await commit(loaded);
     entriesCache = loaded.state.entries;
+    await scheduleNextChange(loaded.state.entries);
+    kickActiveSchedules(loaded.state.entries);
   });
+}
+
+/**
+ * When a daily window starts, open tabs of that site are reloaded so the
+ * block actually takes effect instead of waiting for the next navigation.
+ * Each entry is kicked once per active window (per worker lifetime).
+ */
+function kickActiveSchedules(entries) {
+  const active = entries.filter(
+    (entry) => entry.mode === MODE_SCHEDULE && isScheduleActive(entry)
+  );
+  const activeIds = new Set(active.map((entry) => entry.id));
+
+  for (const id of [...kickedSchedules]) {
+    if (!activeIds.has(id)) kickedSchedules.delete(id);
+  }
+
+  for (const entry of active) {
+    if (kickedSchedules.has(entry.id)) continue;
+    kickedSchedules.add(entry.id);
+    void reloadTabsForHost(entry.host);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -399,7 +475,7 @@ function payload(state) {
   };
 }
 
-async function addEntry({ host, mode, hours }) {
+async function addEntry({ host, mode, hours, startMinutes, endMinutes }) {
   const normalized = normalizeHost(host);
   if (!normalized) {
     return {
@@ -417,7 +493,12 @@ async function addEntry({ host, mode, hours }) {
     return { ok: false, error: `${normalized} is already locked.` };
   }
 
-  const targetMode = mode === MODE_SOFT ? MODE_SOFT : MODE_STRICT;
+  const targetMode =
+    mode === MODE_SOFT
+      ? MODE_SOFT
+      : mode === MODE_SCHEDULE
+        ? MODE_SCHEDULE
+        : MODE_STRICT;
   const now = Date.now();
 
   if (targetMode === MODE_STRICT) {
@@ -429,6 +510,25 @@ async function addEntry({ host, mode, hours }) {
       expiresAt: null,
     });
     loaded.state.vault = [...new Set([...loaded.state.vault, normalized])].sort();
+  } else if (targetMode === MODE_SCHEDULE) {
+    const start = Number(startMinutes);
+    const end = Number(endMinutes);
+    if (!validMinute(start) || !validMinute(end)) {
+      return { ok: false, error: "Pick a start and an end time." };
+    }
+    if (start === end) {
+      return { ok: false, error: "Start and end must be different times." };
+    }
+
+    loaded.state.entries.push({
+      id: uid(),
+      host: normalized,
+      mode: MODE_SCHEDULE,
+      createdAt: now,
+      expiresAt: null,
+      startMinutes: start,
+      endMinutes: end,
+    });
   } else {
     const value = Number(hours);
     if (!Number.isFinite(value) || value <= 0) {
@@ -472,10 +572,13 @@ async function removeEntry({ id }) {
     };
   }
 
-  if (!isExpired(entry)) {
+  if (isLocked(entry)) {
     return {
       ok: false,
-      error: "This site is still locked. Wait for the timer to finish.",
+      error:
+        entry.mode === MODE_SCHEDULE
+          ? "This site is inside its blocked hours. Remove it once the window ends."
+          : "This site is still locked. Wait for the timer to finish.",
     };
   }
 
@@ -520,13 +623,15 @@ async function recordBlockedNavigation(tabId, host, url) {
       (item) => host === item.host || host.endsWith(`.${item.host}`)
     );
     if (!entry) return;
-    if (entry.mode === MODE_SOFT && isExpired(entry)) return;
+    if (!isLocked(entry)) return;
 
     await chrome.storage.session.set({
       [`${TAB_INFO_PREFIX}${tabId}`]: {
         host: entry.host,
         mode: entry.mode,
         until: entry.expiresAt,
+        start: entry.startMinutes ?? null,
+        end: entry.endMinutes ?? null,
         url,
         at: Date.now(),
       },
@@ -558,6 +663,8 @@ async function getBlockInfo(sender) {
       host: entry.host,
       mode: entry.mode,
       expiresAt: entry.expiresAt,
+      startMinutes: entry.startMinutes ?? null,
+      endMinutes: entry.endMinutes ?? null,
       now: Date.now(),
     };
   } catch {
@@ -577,6 +684,7 @@ async function handleMessage(message, sender) {
         const loaded = await loadState();
         await commit(loaded);
         entriesCache = loaded.state.entries;
+        await scheduleNextChange(loaded.state.entries);
         return payload(loaded.state);
       });
 
@@ -622,7 +730,7 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === ALARM_NAME) void sync();
+  if (alarm.name === ALARM_NAME || alarm.name === SCHEDULE_ALARM) void sync();
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {

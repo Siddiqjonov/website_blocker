@@ -2,12 +2,16 @@
 
 A Chrome extension (Manifest V3) that locks websites so you **cannot** open them.
 
-Two modes:
+Three modes:
 
 - **Strict** — permanent. Once added, the site can never be opened or removed again.
   Strict hosts are kept in three independent copies and self-heal if storage is tampered with.
 - **Soft** — temporary. The site is blocked for a chosen number of hours
   (15 minutes to 1 year), then unlocks automatically.
+- **Schedule** — daily. The site is blocked during a repeating time window
+  (for example every day from 21:00 to 08:00). No day picker: the window is the
+  same every day, and a start later than the end simply crosses midnight. You
+  enter the blocked window; the open time is whatever is outside it.
 
 ## Load it locally
 
