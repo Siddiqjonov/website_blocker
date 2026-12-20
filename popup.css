@@ -632,29 +632,6 @@ body.is-soft-mode input[type="text"]:focus {
   color: var(--muted);
 }
 
-.reset-link {
-  display: block;
-  margin: 14px auto 0;
-  padding: 6px 10px;
-  font-family: inherit;
-  font-size: 10.5px;
-  font-weight: 600;
-  color: #5f6675;
-  background: none;
-  border: 0;
-  border-radius: 7px;
-  cursor: pointer;
-  transition: color 0.15s ease;
-}
-
-.reset-link:hover {
-  color: #ff8799;
-}
-
-.reset-link[hidden] {
-  display: none;
-}
-
 /* ---------------------------------------------------------------- toast */
 
 .toast {

@@ -98,10 +98,6 @@
       </div>
 
       <section class="list" id="list" aria-live="polite"></section>
-
-      <button class="reset-link" id="resetAll" type="button" hidden>
-        Reset all locks
-      </button>
     </main>
 
     <div class="toast" id="toast" role="status"></div>
@@ -118,32 +114,11 @@
         <h2 id="modalTitle">Lock <span id="modalHost"></span> forever?</h2>
         <p>
           Strict locks are <b>permanent</b>. Once confirmed there is no unlock
-          button, no timer, and no per-site override.
+          button, no timer, and no way to open this site from Lockdown.
         </p>
         <div class="modal-actions">
           <button type="button" class="ghost" id="modalCancel">Cancel</button>
           <button type="button" class="danger" id="modalConfirm">Lock forever</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="modal" id="resetModal" hidden>
-      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="resetTitle">
-        <div class="modal-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3.5 2.9 20.5h18.2L12 3.5Z" />
-            <path d="M12 9.8v4.4" />
-            <circle cx="12" cy="17.3" r=".9" fill="currentColor" stroke="none" />
-          </svg>
-        </div>
-        <h2 id="resetTitle">Remove every lock?</h2>
-        <p>
-          This deletes <b>all</b> locked sites, including strict locks and their
-          backups. It cannot be undone.
-        </p>
-        <div class="modal-actions">
-          <button type="button" class="ghost" id="resetCancel">Cancel</button>
-          <button type="button" class="danger" id="resetConfirm">Reset everything</button>
         </div>
       </div>
     </div>
